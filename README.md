@@ -2,21 +2,17 @@
 
 [![tests](https://github.com/sur3aa/remote-pc-fleet/actions/workflows/tests.yml/badge.svg)](https://github.com/sur3aa/remote-pc-fleet/actions/workflows/tests.yml)
 
-In December 2026 I moved 12 Windows PCs to my own remote support server. I can see a screen, open a terminal or send a file from any browser, on any network, without opening a port on the router.
+In December 2026 I moved 12 Windows PCs to my own remote support server. It let me see a screen, open a terminal or send a file from any browser, on any network, without opening a port on the router.
 
 This repo has the design, the settings and the reasons, with real addresses and names removed.
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-  PC["12 Windows PCs<br/>agent calls out over HTTPS"] --> CF["Cloudflare"]
-  Me["Technician<br/>any browser"] -->|email code| CF
-  CF <-->|tunnel, opened from inside| MC["MeshCentral<br/>listens on 127.0.0.1 only"]
-  Me -.->|password, then 2FA| MC
-```
+1. **Each PC calls out** over HTTPS, so it works on any network that has web access.
+2. **The server opens a tunnel** to Cloudflare from the inside. MeshCentral only answers its own machine.
+3. **A technician passes three checks:** an email code at Cloudflare, then a password and a 2FA code at MeshCentral.
 
-There are no inbound firewall rules. The server opens the tunnel from the inside, and MeshCentral only answers its own machine.
+There are no inbound firewall rules anywhere.
 
 ## Four things that went wrong, or would have
 
