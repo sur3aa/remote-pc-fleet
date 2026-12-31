@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "cert": "mesh.example.com",
+    "WANonly": true,
+    "port": 4430,
+    "portBind": "127.0.0.1",
+    "aliasPort": 443,
+    "redirPort": 0,
+    "mpsPort": 0,
+    "tlsOffload": "127.0.0.1",
+    "agentPing": 60,
+    "ignoreAgentHashCheck": true,
+    "WebRTC": true
+  },
+  "domains": {
+    "": {
+      "title": "Remote PCs",
+      "newAccounts": false,
+      "force2factor": true
+    }
+  }
+}

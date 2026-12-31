@@ -1,0 +1,36 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      # PowerShell 7 fetches the tools for both versions, because the installer hangs in 5.1.
+      - name: Get test tools
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory tools | Out-Null
+          Save-Module Pester -RequiredVersion 5.7.1 -Path tools -Force
+          Save-Module PSScriptAnalyzer -RequiredVersion 1.24.0 -Path tools -Force
+      - name: Lint
+        run: |
+          Import-Module ./tools/PSScriptAnalyzer/1.24.0/PSScriptAnalyzer.psd1
+          $found = 'client', 'checks' | ForEach-Object {
+            Invoke-ScriptAnalyzer $_ -Severity Warning, Error -ExcludeRule PSUseShouldProcessForStateChangingFunctions
+          }
+          $found | Format-Table -AutoSize
+          if ($found) { exit 1 }
+      - name: Test
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          Import-Module ./tools/Pester/5.7.1/Pester.psd1
+          Invoke-Pester tests -Output Detailed -CI

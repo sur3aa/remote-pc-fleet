@@ -1,0 +1,4 @@
+meshagent*.exe
+tools/
+testResults.xml
+*.token

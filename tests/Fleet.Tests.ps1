@@ -1,0 +1,88 @@
+BeforeAll {
+    $root   = Split-Path $PSScriptRoot
+    # MeshCentral names its main domain "". Windows PowerShell 5.1 can't read an empty name.
+    $config = (Get-Content "$root/server/config.json" -Raw) -replace '""\s*:', '"main":' | ConvertFrom-Json
+}
+
+Describe 'Server config' {
+    It 'listens on this PC only' { $config.settings.portBind | Should -Be '127.0.0.1' }
+    It 'opens no extra ports' {
+        $config.settings.redirPort | Should -Be 0
+        $config.settings.mpsPort   | Should -Be 0
+    }
+    It 'lets nobody sign up'     { $config.domains.main.newAccounts | Should -BeFalse }
+    It 'makes everyone use 2FA'  { $config.domains.main.force2factor | Should -BeTrue }
+    It 'pings before Cloudflare drops an idle connection' { $config.settings.agentPing | Should -BeLessThan 100 }
+    It 'uses an example address' { $config.settings.cert | Should -Be 'mesh.example.com' }
+}
+
+Describe 'Test-RemoteAccess' {
+    BeforeAll {
+        # Load the functions with every web request and port check replaced.
+        $script:text = Get-Content "$root/checks/Test-RemoteAccess.ps1" -Raw
+        function Invoke-Check([hashtable]$Answers, [int[]]$OpenPorts = @()) {
+            $body = $script:text -replace '(?s)function Get-FirstResponse.*?\r?\n}\r?\n', '' `
+                                 -replace '(?s)function Test-PortOpen.*?\r?\n}\r?\n', ''
+            function Get-FirstResponse([string]$Url) { $Answers[([uri]$Url).AbsolutePath] }
+            function Test-PortOpen([string]$Address, [int]$Port) { $Port -in $OpenPorts }
+            & ([scriptblock]::Create($body)) -HostName mesh.example.com -HomeAddress 203.0.113.10
+        }
+        function New-Answer($Status, $Location = '') { [pscustomobject]@{ Status = $Status; Location = $Location } }
+        $login = New-Answer 302 'https://team.cloudflareaccess.com/cdn-cgi/access/login'
+        $good  = @{ '/' = $login; '/not-a-real-page' = $login; '/agent.ashx' = (New-Answer 400); '/meshrelay.ashx' = (New-Answer 400) }
+    }
+    It 'passes when only the agent paths are open' {
+        (Invoke-Check $good).Result | Sort-Object -Unique | Should -Be 'Pass'
+    }
+    It 'fails when the dashboard is public' {
+        $a = $good.Clone(); $a['/'] = New-Answer 200
+        (Invoke-Check $a | Where-Object Check -EQ 'Dashboard needs a login').Result | Should -Be 'Fail'
+    }
+    It 'fails when the bypass covers everything' {
+        $a = $good.Clone(); $a['/not-a-real-page'] = New-Answer 404
+        (Invoke-Check $a | Where-Object Check -EQ 'Other paths need a login').Result | Should -Be 'Fail'
+    }
+    It 'is not fooled by a redirect to a lookalike site' {
+        $a = $good.Clone(); $a['/'] = New-Answer 302 'https://evil.example/?x=team.cloudflareaccess.com/'
+        (Invoke-Check $a | Where-Object Check -EQ 'Dashboard needs a login').Result | Should -Be 'Fail'
+    }
+    It 'fails when the login blocks the agents' {
+        $a = $good.Clone(); $a['/agent.ashx'] = $login
+        (Invoke-Check $a | Where-Object Check -Like '*agent.ashx').Result | Should -Be 'Fail'
+    }
+    It 'does not call a dead site safe' {
+        $a = @{}; foreach ($k in $good.Keys) { $a[$k] = New-Answer 0 }
+        Invoke-Check $a | Where-Object Check -NotLike 'Port*' | ForEach-Object Result | Sort-Object -Unique | Should -Be 'Unknown'
+    }
+    It 'reports a port that answers from outside' {
+        (Invoke-Check $good -OpenPorts 3389 | Where-Object Result -EQ 'Fail').Check | Should -Be 'Port 3389 is closed'
+    }
+}
+
+Describe 'Add-RemotePC' {
+    BeforeAll {
+        $script  = "$root/client/Add-RemotePC.ps1"
+        $fake    = Join-Path $TestDrive 'meshagent-test.exe'
+        Set-Content $fake 'not a real installer'
+        Mock powercfg {}
+        Mock New-Item {}
+        Mock Copy-Item {}
+        Mock Register-ScheduledTask {}
+        Mock Start-ScheduledTask {}
+    }
+    It 'changes nothing with -WhatIf' {
+        & $script -Installer $fake -WhatIf
+        Should -Invoke powercfg -Times 0 -Exactly
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+    }
+    It 'stops before any change when the installer was swapped' {
+        { & $script -Installer $fake -Sha256 ('0' * 64) } | Should -Throw '*Nothing was changed*'
+        Should -Invoke powercfg -Times 0 -Exactly
+        Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+    }
+    It 'installs from a task that runs as SYSTEM' {
+        & $script -Installer $fake -Sha256 (Get-FileHash $fake).Hash | Should -Match 'install started'
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter { $Principal.UserId -eq 'SYSTEM' }
+        Should -Invoke Start-ScheduledTask -Times 1 -Exactly
+    }
+}
