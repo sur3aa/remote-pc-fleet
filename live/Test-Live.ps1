@@ -72,11 +72,18 @@ Set-Door '/meshrelay.ashx'; $seen = Get-Outside
 Add-Result 'It fails when agents are sent to the login' (($seen | Where-Object Result -EQ 'Fail').Check -eq 'Agents can reach /agent.ashx') (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
 Set-Door '/agent.ashx', '/meshrelay.ashx'
 
-# ---- force2factor and an account that never set up 2FA
-$said = (node "$mesh\meshctrl.js" ListDevices --url ws://127.0.0.1:4430 --loginuser admin --loginpass $pass) -join ' '
-Write-Host "PASSWORD ONLY, 2FA NEVER SET UP: $said"
-$said = (node "$mesh\meshctrl.js" ListDevices --url ws://127.0.0.1:4430 --loginuser admin --loginpass wrong) -join ' '
-Write-Host "WRONG PASSWORD: $said"
+# ---- does the dashboard really insist on 2FA?
+function Get-SignIn { Stop-Mesh; Start-Mesh; node "$repo\live\sign-in.js" 4430 admin $pass }
+$file = "$work\meshcentral-data\config.json"
+$published = Get-Content $file -Raw
+$said = Get-SignIn
+Add-Result 'An account without 2FA has to set it up' ($said -eq 'asks') "the dashboard $said"
+# The first version of this repo had the setting one level too high, where MeshCentral ignores it.
+$published -replace '(?s)"passwordRequirements": \{\s*("force2factor": true)\s*\}', '$1' | Set-Content $file
+$said = Get-SignIn
+Add-Result 'This test notices the setting in the wrong place' ($said -eq 'lets in') "the dashboard $said"
+Set-Content $file $published
+Stop-Mesh; Start-Mesh
 
 # ---- add this PC
 Invoke-Ctrl AddDeviceGroup --name Lab | Write-Host
@@ -116,22 +123,16 @@ Invoke-ThroughAgent "powershell -NoProfile -ExecutionPolicy Bypass -File `"$repo
 $t = Wait-Until { $now = Get-AgentStart; $now -and $now -ne $old -and (Test-Online) } 120
 Add-Result 'Installing through the old agent works with the script' ($t -ge 0) "$t s, agent started $old, now $(Get-AgentStart)"
 
-$old = Get-AgentStart
-Invoke-ThroughAgent "`"$work\meshagent64-Lab.exe`" -fullinstall"
-$t = Wait-Until { $now = Get-AgentStart; $now -and $now -ne $old -and (Test-Online) } 60
-Write-Host "WITHOUT THE TASK: back after $t s, service: $((Get-Service 'Mesh Agent' -ErrorAction SilentlyContinue).Status), processes: $(@(Get-Process MeshAgent, meshagent64-Lab -ErrorAction SilentlyContinue).Count)"
-
 # ---- the same quiet spell without agentPing
-if (-not (Test-Online)) { & "$repo\client\Add-RemotePC.ps1" -Installer "$work\meshagent64-Lab.exe" | Out-Null; Wait-Until { Test-Online } 120 | Out-Null }
 Stop-Mesh
-$file = "$work\meshcentral-data\config.json"
 (Get-Content $file) -notmatch '"agentPing"' | Set-Content $file
 Start-Mesh
-$t = Wait-Until { Test-Online } 150
-Write-Host "WITHOUT agentPing: back online after $t s"
-$drops = Test-QuietSpell
-Write-Host "WITHOUT agentPing: dropped $drops time(s), idle closes: $((Get-DoorLog 'close /agent\.ashx idle').Count)"
+Wait-Until { Test-Online } 150 | Out-Null
+$idle = (Get-DoorLog 'close /agent\.ashx idle').Count
+Test-QuietSpell | Out-Null
+$idle = (Get-DoorLog 'close /agent\.ashx idle').Count - $idle
+Add-Result 'Without agentPing, the quiet connection is cut' ($idle -ge 1) "cut $idle time(s) for being quiet"
 
-Write-Host '---- door.log'; Get-Content "$work\door.log"; Write-Host '---- device'; Get-Pc | ConvertTo-Json -Depth 3 | Write-Host
+Write-Host '---- connections, as the front door saw them'; Get-Content "$work\door.log"
 $results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
 if ($results | Where-Object Result -EQ 'FAIL') { exit 1 }

@@ -16,9 +16,11 @@ This repo has the design, the settings and the reasons, with real addresses and 
 
 There are no inbound firewall rules anywhere.
 
-## Four things that went wrong, or would have
+## Five things that went wrong, or would have
 
-**The installer that killed itself.** I was moving PCs from an old server by running the new installer through the old agent. The new agent stops the old one, and the old one takes the installer down with it. So the script hands the job to a scheduled task, which carries on alone. [`Add-RemotePC.ps1`](client/Add-RemotePC.ps1)
+**2FA that wasn't required.** The settings file said `"force2factor": true`, and a test checked that it did. But MeshCentral only reads that inside `passwordRequirements`. Anywhere else it's ignored without a warning, so an account with no second factor could sign in. I found it by signing in on a real server instead of reading the file.
+
+**The installer that killed itself.** I was moving PCs from an old server by running the new installer through the old agent. The new agent stops the old one, and the old one takes the installer down with it. So the script hands the job to a scheduled task, which carries on alone. I couldn't repeat the failure with today's agent, which survived a direct install. The task costs nothing, so it stays. [`Add-RemotePC.ps1`](client/Add-RemotePC.ps1)
 
 **PCs that dropped off for no reason.** Cloudflare closes a connection after about 100 quiet seconds. The agents now check in every 60.
 
@@ -44,6 +46,21 @@ Port 3389 is closed              Pass   No answer
 
 *Example output. If the site doesn't answer, it says "Unknown". It never calls a dead site safe.*
 
+## Tested on a real PC
+
+Every push builds the whole setup on a throwaway Windows PC at GitHub: MeshCentral with [the settings here](server/config.json), a stand-in for Cloudflare, and the real agent, installed by the real script.
+
+| What it checks | Result |
+| --- | --- |
+| The outside check passes, and fails when the login rule is too wide or too narrow | Yes, all three |
+| An account without 2FA has to set it up | Yes, and the old setting lets it in |
+| A new PC appears in the dashboard | 5 seconds after the script |
+| The agent starts with Windows, and the PC no longer sleeps | Yes |
+| Installing again through the old agent works | Back in 10 seconds |
+| A quiet connection outlives the 100-second limit | Yes. Without `agentPing` it's cut |
+
+[`live/front-door.js`](live/front-door.js) plays Cloudflare's part: the login, its own certificate and the 100 seconds. It isn't Cloudflare, so follow step 8 of the [runbook](docs/runbook.md) on your own address.
+
 ## Trade-offs I accepted
 
 | Choice | What it costs |
@@ -60,8 +77,9 @@ Port 3389 is closed              Pass   No answer
 | [`server/config.json`](server/config.json) | MeshCentral settings: local only, no sign-ups, 2FA for everyone |
 | [`client/Add-RemotePC.ps1`](client/Add-RemotePC.ps1) | Prepares a new PC and installs the agent. Try it with `-WhatIf`. |
 | [`checks/Test-RemoteAccess.ps1`](checks/Test-RemoteAccess.ps1) | Checks the front door from outside |
+| [`live/Test-Live.ps1`](live/Test-Live.ps1) | Builds it all on a throwaway PC and tries it. Refuses to run anywhere else. |
 | [`docs/runbook.md`](docs/runbook.md) | Setup, adding PCs, and what to do when something breaks |
 
-The scripts were rewritten for this repo and have 16 tests, which use stand-ins and don't touch a live PC. Use them only on PCs you own or have permission to manage.
+The scripts were rewritten for this repo. Use them only on PCs you own or have permission to manage.
 
 MIT licence.
