@@ -16,7 +16,7 @@ This repo has the design, the settings and the reasons, with real addresses and 
 
 There are no inbound firewall rules anywhere.
 
-## Five things that went wrong, or would have
+## Six things that went wrong, or would have
 
 **2FA that wasn't required.** The settings file said `"force2factor": true`, and a test checked that it did. But MeshCentral only reads that inside `passwordRequirements`. Anywhere else it's ignored without a warning, so an account with no second factor could sign in. I found it by signing in on a real server instead of reading the file.
 
@@ -27,6 +27,8 @@ There are no inbound firewall rules anywhere.
 **A login page the PCs couldn't pass.** Agents can't type an email code. Two paths skip that step, and only those two. A person can't reach the dashboard through them, and MeshCentral still checks each agent.
 
 **A config file broken by Notepad.** Pasted text added characters that stopped the server starting. The [runbook](docs/runbook.md) now replaces the whole file from PowerShell.
+
+**A check that passed while the server was off.** When the server is down, Cloudflare answers for it with an error page. My outside check counted any answer as "agents can reach it". It now fails on those, and [a script](tests/Test-TheTests.ps1) breaks the code 25 ways on every push to check that the tests notice.
 
 ## Check it from the outside
 
