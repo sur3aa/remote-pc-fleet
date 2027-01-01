@@ -16,7 +16,9 @@
     "": {
       "title": "Remote PCs",
       "newAccounts": false,
-      "force2factor": true
+      "passwordRequirements": {
+        "force2factor": true
+      }
     }
   }
 }

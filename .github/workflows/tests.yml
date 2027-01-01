@@ -34,3 +34,13 @@ jobs:
           $PSVersionTable.PSVersion.ToString()
           Import-Module ./tools/Pester/5.7.1/Pester.psd1
           Invoke-Pester tests -Output Detailed -CI
+
+  live:
+    name: on a real PC
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the server and add this PC
+        shell: pwsh
+        run: ./live/Test-Live.ps1

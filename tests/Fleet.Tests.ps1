@@ -11,7 +11,10 @@ Describe 'Server config' {
         $config.settings.mpsPort   | Should -Be 0
     }
     It 'lets nobody sign up'     { $config.domains.main.newAccounts | Should -BeFalse }
-    It 'makes everyone use 2FA'  { $config.domains.main.force2factor | Should -BeTrue }
+    It 'makes everyone use 2FA, in the place MeshCentral looks' {
+        $config.domains.main.passwordRequirements.force2factor | Should -BeTrue
+        $config.domains.main.PSObject.Properties.Name | Should -Not -Contain 'force2factor'
+    }
     It 'pings before Cloudflare drops an idle connection' { $config.settings.agentPing | Should -BeLessThan 100 }
     It 'uses an example address' { $config.settings.cert | Should -Be 'mesh.example.com' }
 }
