@@ -57,6 +57,9 @@ foreach ($path in '/agent.ashx', '/meshrelay.ashx') {
     $r = Get-FirstResponse "https://$HostName$path"
     if ($r.Status -eq 0) { New-Check "Agents can reach $path" 'Unknown' 'No answer' }
     elseif ($r.Location -match 'cloudflareaccess\.com') { New-Check "Agents can reach $path" 'Fail' 'Blocked by the login, so PCs will go offline' }
+    # When the server or the tunnel is down, Cloudflare answers for it with an error page.
+    elseif ($r.Status -ge 500) { New-Check "Agents can reach $path" 'Fail' "Answered $($r.Status), so the server or the tunnel is down" }
+    elseif ($r.Status -in 401, 403) { New-Check "Agents can reach $path" 'Fail' "Refused with $($r.Status), so PCs will go offline" }
     else { New-Check "Agents can reach $path" 'Pass' "Answered $($r.Status)" }
 }
 
