@@ -54,12 +54,13 @@ Every push builds the whole setup on a throwaway Windows PC at GitHub: MeshCentr
 | --- | --- |
 | The outside check passes, and fails when the login rule is too wide or too narrow | Yes, all three |
 | An account without 2FA has to set it up | Yes, and the old setting lets it in |
+| Once it has, the password alone isn't enough | Refused |
 | A new PC appears in the dashboard | 5 seconds after the script |
 | The agent starts with Windows, and the PC no longer sleeps | Yes |
 | Installing again through the old agent works | Back in 10 seconds |
 | A quiet connection outlives the 100-second limit | Yes. Without `agentPing` it's cut |
 
-[`live/front-door.js`](live/front-door.js) plays Cloudflare's part: the login, its own certificate and the 100 seconds. It isn't Cloudflare, so follow step 8 of the [runbook](docs/runbook.md) on your own address.
+[`live/front-door.js`](live/front-door.js) plays Cloudflare's part: the login, its own certificate and the 100 seconds. It isn't Cloudflare, so follow step 7 of the [runbook](docs/runbook.md) on your own address.
 
 ## Trade-offs I accepted
 

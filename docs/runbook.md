@@ -18,9 +18,8 @@ You need one Windows PC that stays on, and a domain on Cloudflare.
    | Agents | `/agent.ashx` and `/meshrelay.ashx` | Bypass |
 
    Cloudflare uses the most specific path, so everything else still asks for the code.
-6. Check that 2FA is really required: an account without it should be asked to set it up straight after signing in. `force2factor` has to be inside `passwordRequirements`.
-7. `newAccounts` is off. Turn it on, create your account, turn on 2FA, save the backup codes offline, then turn it off again.
-8. From another network, run [`Test-RemoteAccess.ps1`](../checks/Test-RemoteAccess.ps1). Don't add a PC until it passes.
+6. `newAccounts` is off. Turn it on, create your account and sign in. It should make you set up 2FA straight away. If it doesn't, `force2factor` is in the wrong place: it belongs inside `passwordRequirements`. Save the backup codes offline, then turn `newAccounts` off again.
+7. From another network, run [`Test-RemoteAccess.ps1`](../checks/Test-RemoteAccess.ps1). Don't add a PC until it passes.
 
 ## Add a PC
 

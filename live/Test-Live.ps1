@@ -84,6 +84,12 @@ $said = Get-SignIn
 Add-Result 'This test notices the setting in the wrong place' ($said -eq 'lets in') "the dashboard $said"
 Set-Content $file $published
 Stop-Mesh; Start-Mesh
+$said = (Invoke-Ctrl AddDeviceGroup --name TooEarly) -join ' '
+Add-Result 'Without 2FA, the command line is refused too' ($said -match 'Two-factor authentication required') $said
+$said = node "$repo\live\set-up-2fa.js" $work 4430 admin $pass
+Add-Result 'The account can set up an authenticator code' ($said -eq 'done') $said
+$said = (node "$mesh\meshctrl.js" ListDevices --url ws://127.0.0.1:4430 --loginuser admin --loginpass $pass) -join ' '
+Add-Result 'After that, the password alone is not enough' ($said -match 'token|login') $said
 
 # ---- add this PC
 Invoke-Ctrl AddDeviceGroup --name Lab | Write-Host
