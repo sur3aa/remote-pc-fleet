@@ -53,6 +53,26 @@ Describe 'Test-RemoteAccess' {
         $a = $good.Clone(); $a['/agent.ashx'] = $login
         (Invoke-Check $a | Where-Object Check -Like '*agent.ashx').Result | Should -Be 'Fail'
     }
+    It 'fails when Cloudflare answers <Status> for a server that is off' -ForEach @(@{ Status = 502 }, @{ Status = 530 }) {
+        $a = $good.Clone(); $a['/agent.ashx'] = New-Answer $Status
+        (Invoke-Check $a | Where-Object Check -Like '*agent.ashx').Result | Should -Be 'Fail'
+    }
+    It 'fails when the agents are refused' {
+        $a = $good.Clone(); $a['/meshrelay.ashx'] = New-Answer 403
+        (Invoke-Check $a | Where-Object Check -Like '*meshrelay.ashx').Result | Should -Be 'Fail'
+    }
+    It 'tries the ports that matter' {
+        (Invoke-Check $good | Where-Object Check -Like 'Port*').Check | Should -Be @(80, 443, 3389, 4430, 4433 | ForEach-Object { "Port $_ is closed" })
+    }
+    It 'asks for real: a name that is not there, an open port and a closed one' {
+        $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+        $listener.Start(); $open = $listener.LocalEndpoint.Port
+        $other = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+        $other.Start(); $closed = $other.LocalEndpoint.Port; $other.Stop()
+        try { $r = & "$root/checks/Test-RemoteAccess.ps1" -HostName no-such-site.invalid -HomeAddress 127.0.0.1 -Ports $open, $closed }
+        finally { $listener.Stop() }
+        $r.Result | Should -Be @('Unknown', 'Unknown', 'Unknown', 'Unknown', 'Fail', 'Pass')
+    }
     It 'does not call a dead site safe' {
         $a = @{}; foreach ($k in $good.Keys) { $a[$k] = New-Answer 0 }
         Invoke-Check $a | Where-Object Check -NotLike 'Port*' | ForEach-Object Result | Sort-Object -Unique | Should -Be 'Unknown'
@@ -82,6 +102,30 @@ Describe 'Add-RemotePC' {
         { & $script -Installer $fake -Sha256 ('0' * 64) } | Should -Throw '*Nothing was changed*'
         Should -Invoke powercfg -Times 0 -Exactly
         Should -Invoke Register-ScheduledTask -Times 0 -Exactly
+    }
+    It 'keeps the PC awake on mains power, with the lid closed too' {
+        & $script -Installer $fake | Out-Null
+        foreach ($wanted in '/change standby-timeout-ac 0', '/change hibernate-timeout-ac 0', '/setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0', '/setactive SCHEME_CURRENT') {
+            Should -Invoke powercfg -Times 1 -Exactly -ParameterFilter { "$args" -eq $wanted }
+        }
+    }
+    It 'copies the installer off the USB stick and runs the copy, on battery too' {
+        & $script -Installer $fake | Out-Null
+        $copy = Join-Path $env:ProgramData 'MeshSetup\meshagent-setup.exe'
+        Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $fake -and $Destination -eq $copy }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Action.Execute -eq $copy -and $Action.Arguments -eq '-fullinstall' -and -not $Settings.DisallowStartIfOnBatteries -and -not $Settings.StopIfGoingOnBatteries
+        }
+    }
+    It 'finds the installer beside it, and will not guess between two' {
+        $stick = Join-Path $TestDrive 'stick'
+        [IO.Directory]::CreateDirectory($stick) | Out-Null
+        [IO.File]::Copy($script, "$stick/Add-RemotePC.ps1")
+        { & "$stick/Add-RemotePC.ps1" } | Should -Throw '*found 0*'
+        Set-Content "$stick/meshagent64.exe" 'one'
+        & "$stick/Add-RemotePC.ps1" | Should -Match 'install started'
+        Set-Content "$stick/meshagent32.exe" 'two'
+        { & "$stick/Add-RemotePC.ps1" } | Should -Throw '*found 2*'
     }
     It 'installs from a task that runs as SYSTEM' {
         & $script -Installer $fake -Sha256 (Get-FileHash $fake).Hash | Should -Match 'install started'
