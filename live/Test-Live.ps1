@@ -54,8 +54,8 @@ Start-Mesh
 # ---- the front door
 Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 $name"
 $cert = New-SelfSignedCertificate -DnsName $name -CertStoreLocation Cert:\LocalMachine\My
-Export-PfxCertificate $cert -FilePath "$work\door.pfx" -Password (ConvertTo-SecureString $pass -AsPlainText -Force) | Out-Null
-Export-Certificate $cert -FilePath "$work\door.cer" | Out-Null
+Export-PfxCertificate -Cert $cert -FilePath "$work\door.pfx" -Password (ConvertTo-SecureString $pass -AsPlainText -Force) | Out-Null
+Export-Certificate -Cert $cert -FilePath "$work\door.cer" | Out-Null
 Import-Certificate "$work\door.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 Set-Door '/agent.ashx', '/meshrelay.ashx'
 $door = Start-Process node -ArgumentList "$repo\live\front-door.js", $work -PassThru -RedirectStandardError "$work\door.err"
@@ -84,6 +84,43 @@ $svc = Get-Service 'Mesh Agent' -ErrorAction SilentlyContinue
 Add-Result 'The agent is a service that starts with Windows' ($svc.Status -eq 'Running' -and $svc.StartType -eq 'Automatic') "$($svc.Status), $($svc.StartType)"
 $ac = (powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String 'Current AC Power Setting Index: (\S+)').Matches[0].Groups[1].Value
 Add-Result 'It no longer sleeps on mains power' ([Convert]::ToInt64($ac, 16) -eq 0) "was 30 minutes, now $ac"
+
+# ---- stay connected for longer than Cloudflare allows a quiet connection
+function Get-DoorLog([string]$Pattern) { @(Get-Content "$work\door.log" | Where-Object { $_ -match $Pattern }) }
+function Test-QuietSpell {
+    $before = (Get-DoorLog 'close /agent\.ashx').Count
+    Start-Sleep 130
+    (Get-DoorLog 'close /agent\.ashx').Count - $before
+}
+$drops = Test-QuietSpell
+Add-Result 'The PC stays connected through 130 quiet seconds' ($drops -eq 0 -and (Test-Online)) "dropped $drops time(s)"
+
+# ---- install again from inside the old agent, which is how the real PCs were moved
+function Get-AgentStart { (Get-CimInstance Win32_Process -Filter "Name='MeshAgent.exe'" | Sort-Object CreationDate | Select-Object -First 1).CreationDate }
+function Invoke-ThroughAgent([string]$Command) {
+    $node = (Get-Pc | Select-Object -First 1)['_id']
+    Invoke-Ctrl RunCommand --id $node --run $Command | Write-Host
+}
+$old = Get-AgentStart
+Invoke-ThroughAgent "powershell -NoProfile -ExecutionPolicy Bypass -File `"$repo\client\Add-RemotePC.ps1`" -Installer `"$work\meshagent64-Lab.exe`""
+$t = Wait-Until { $now = Get-AgentStart; $now -and $now -ne $old -and (Test-Online) } 120
+Add-Result 'Installing through the old agent works with the script' ($t -ge 0) "$t s, agent started $old, now $(Get-AgentStart)"
+
+$old = Get-AgentStart
+Invoke-ThroughAgent "`"$work\meshagent64-Lab.exe`" -fullinstall"
+$t = Wait-Until { $now = Get-AgentStart; $now -and $now -ne $old -and (Test-Online) } 60
+Write-Host "WITHOUT THE TASK: back after $t s, service: $((Get-Service 'Mesh Agent' -ErrorAction SilentlyContinue).Status), processes: $(@(Get-Process MeshAgent, meshagent64-Lab -ErrorAction SilentlyContinue).Count)"
+
+# ---- the same quiet spell without agentPing
+if (-not (Test-Online)) { & "$repo\client\Add-RemotePC.ps1" -Installer "$work\meshagent64-Lab.exe" | Out-Null; Wait-Until { Test-Online } 120 | Out-Null }
+Stop-Mesh
+$file = "$work\meshcentral-data\config.json"
+(Get-Content $file) -notmatch '"agentPing"' | Set-Content $file
+Start-Mesh
+$t = Wait-Until { Test-Online } 150
+Write-Host "WITHOUT agentPing: back online after $t s"
+$drops = Test-QuietSpell
+Write-Host "WITHOUT agentPing: dropped $drops time(s), idle closes: $((Get-DoorLog 'close /agent\.ashx idle').Count)"
 
 Write-Host '---- door.log'; Get-Content "$work\door.log"; Write-Host '---- device'; Get-Pc | ConvertTo-Json -Depth 3 | Write-Host
 $results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
