@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/sur3aa/remote-pc-fleet/actions/workflows/tests.yml/badge.svg)](https://github.com/sur3aa/remote-pc-fleet/actions/workflows/tests.yml)
 
+# Remote PC fleet
+
 In December 2026 I moved 12 Windows PCs to my own remote support server. It let me see a screen, open a terminal or send a file from any browser, on any network, without opening a port on the router.
 
 This repo has the design, the settings and the reasons, with real addresses and names removed.
