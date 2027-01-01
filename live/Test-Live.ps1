@@ -34,7 +34,7 @@ function Start-Mesh {
     if ($up -lt 0) { Get-Content "$work\mesh.out", "$work\mesh.err"; throw 'MeshCentral did not start.' }
 }
 function Stop-Mesh { Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -Like '*meshcentral*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 2 }
-function Invoke-Ctrl { node "$mesh\meshctrl.js" @args --url ws://127.0.0.1:4430/control.ashx --loginuser admin --loginkeyfile "$work\key.txt" }
+function Invoke-Ctrl { node "$mesh\meshctrl.js" @args --url ws://127.0.0.1:4430 --loginuser admin --loginkeyfile "$work\key.txt" }
 function Get-Pc { $t = (Invoke-Ctrl ListDevices --json) -join "`n"; try { @($t | ConvertFrom-Json -AsHashtable) | Where-Object { $_ } } catch { Write-Host "ListDevices said: $t" } }
 function Test-Online { [bool](Get-Pc | Where-Object { $_['conn'] -band 1 }) }
 function Set-Door([string[]]$Bypass) { @{ port = 443; server = 4430; idleSeconds = 100; passphrase = $pass; bypass = $Bypass } | ConvertTo-Json | Set-Content "$work\door.json" }
@@ -46,6 +46,7 @@ Copy-Item "$repo\server\config.json" "$work\meshcentral-data\config.json"
 Push-Location $work
 npm install meshcentral@1.3.3 --no-audit --no-fund --loglevel error
 $pass = [guid]::NewGuid().ToString()
+node $mesh --logintokenkey | Out-Null   # the first run only adds modules, then stops
 node $mesh --createaccount admin --pass $pass --email admin@example.com
 node $mesh --adminaccount admin
 (node $mesh --logintokenkey | Where-Object { $_ -match '^[0-9a-fA-F]{160}$' }) | Set-Content "$work\key.txt"
@@ -71,10 +72,19 @@ Set-Door '/meshrelay.ashx'; $seen = Get-Outside
 Add-Result 'It fails when agents are sent to the login' (($seen | Where-Object Result -EQ 'Fail').Check -eq 'Agents can reach /agent.ashx') (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
 Set-Door '/agent.ashx', '/meshrelay.ashx'
 
+# ---- force2factor and an account that never set up 2FA
+$said = (node "$mesh\meshctrl.js" ListDevices --url ws://127.0.0.1:4430 --loginuser admin --loginpass $pass) -join ' '
+Write-Host "PASSWORD ONLY, 2FA NEVER SET UP: $said"
+$said = (node "$mesh\meshctrl.js" ListDevices --url ws://127.0.0.1:4430 --loginuser admin --loginpass wrong) -join ' '
+Write-Host "WRONG PASSWORD: $said"
+
 # ---- add this PC
 Invoke-Ctrl AddDeviceGroup --name Lab | Write-Host
 $id = (((Invoke-Ctrl ListDeviceGroups --json) -join "`n" | ConvertFrom-Json -AsHashtable) | Select-Object -First 1)['_id'] -replace '^mesh//', ''
-Invoke-WebRequest "http://127.0.0.1:4430/meshagents?id=4&meshid=$([uri]::EscapeDataString($id))&installflags=2" -OutFile "$work\meshagent64-Lab.exe"
+$agent = "http://127.0.0.1:4430/meshagents?id=4&meshid=$([uri]::EscapeDataString($id))&installflags=2"
+# The server fetches the agent files when it first starts, so they can take a minute.
+$t = Wait-Until { try { Invoke-WebRequest $agent -OutFile "$work\meshagent64-Lab.exe"; $true } catch { $false } } 120
+if ($t -lt 0) { throw 'The server never offered the agent.' }
 $hash = (Get-FileHash "$work\meshagent64-Lab.exe").Hash
 powercfg /change standby-timeout-ac 30
 & "$repo\client\Add-RemotePC.ps1" -Installer "$work\meshagent64-Lab.exe" -Sha256 $hash | Write-Host
