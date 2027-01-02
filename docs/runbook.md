@@ -17,9 +17,9 @@ You need one Windows PC that stays on, and a domain on Cloudflare.
    | Dashboard | `mesh.example.com`, every path | Allow only your own email |
    | Agents | `/agent.ashx` and `/meshrelay.ashx` | Bypass |
 
-   Cloudflare uses the most specific path, so everything else still asks for the code.
+   Cloudflare uses the most specific path, so everything else still asks for the code. Write both agent paths out in full. `/*.ashx` would open the dashboard's own connection too.
 6. `newAccounts` is off. Turn it on, create your account and sign in. It should make you set up 2FA straight away. If it doesn't, `force2factor` is in the wrong place: it belongs inside `passwordRequirements`. Save the backup codes offline, then turn `newAccounts` off again.
-7. From another network, run [`Test-RemoteAccess.ps1`](../checks/Test-RemoteAccess.ps1). Don't add a PC until it passes.
+7. From another network, run [`Test-RemoteAccess.ps1`](../checks/Test-RemoteAccess.ps1). Don't add a PC until it passes. "Unknown" isn't a pass: it means the check couldn't see.
 
 ## Add a PC
 
@@ -29,6 +29,13 @@ You need one Windows PC that stays on, and a domain on Cloudflare.
 4. It should appear in the dashboard within about 2 minutes.
 
 Treat the stick like a key. Anyone who runs it adds a PC to your dashboard.
+
+Did you use the script from v1.1.0 or earlier? It left a copy in `C:\ProgramData\MeshSetup`, where any user can add files, and a task that runs it as SYSTEM. The task only runs when somebody starts it. Remove both from an admin PowerShell:
+
+```powershell
+Unregister-ScheduledTask InstallMeshAgent -Confirm:$false
+Remove-Item C:\ProgramData\MeshSetup -Recurse
+```
 
 ## Change the settings
 

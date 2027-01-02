@@ -16,7 +16,7 @@ This repo has the design, the settings and the reasons, with real addresses and 
 
 There are no inbound firewall rules anywhere.
 
-## Six things that went wrong, or would have
+## Nine things that went wrong, or would have
 
 **2FA that wasn't required.** The settings file said `"force2factor": true`, and a test checked that it did. But MeshCentral only reads that inside `passwordRequirements`. Anywhere else it's ignored without a warning, so an account with no second factor could sign in. I found it by signing in on a real server instead of reading the file.
 
@@ -28,7 +28,13 @@ There are no inbound firewall rules anywhere.
 
 **A config file broken by Notepad.** Pasted text added characters that stopped the server starting. The [runbook](docs/runbook.md) now replaces the whole file from PowerShell.
 
-**A check that passed while the server was off.** When the server is down, Cloudflare answers for it with an error page. My outside check counted any answer as "agents can reach it". It now fails on those, and [a script](tests/Test-TheTests.ps1) breaks the code 25 ways on every push to check that the tests notice.
+**A check that passed while the server was off.** When the server is down, Cloudflare answers for it with an error page. My outside check counted any answer as "agents can reach it". It now fails on those, and [a script](tests/Test-TheTests.ps1) breaks the code 36 ways on every push to check that the tests notice.
+
+**An installer any user could tamper with.** The script copied the agent into a folder in `ProgramData` and ran it as SYSTEM. Windows lets every user add files to folders there, so somebody with an ordinary account could have left a file beside the installer for SYSTEM to load. It now uses `Program Files`, where they can't.
+
+**Ports that were "closed" because nobody looked.** The outside check called a port closed whenever it got no answer. That included a mistyped address, a PC with no internet, an address that only works at home, and every IPv6 address in Windows PowerShell 5.1. Now it says "Unknown" unless it saw proof.
+
+**An admin question that never ended.** `Add-RemotePC.bat` used `net session` to see if it was running as admin. That also fails when Windows file sharing is off, so each window would have opened another one. [The tests](tests/Faults.Tests.ps1) for these three failed on the version before.
 
 ## Check it from the outside
 
@@ -41,12 +47,15 @@ Check                            Result Detail
 -----                            ------ ------
 Dashboard needs a login          Pass   Sent to the Cloudflare login
 Other paths need a login         Pass   Sent to the Cloudflare login
-Agents can reach /agent.ashx     Pass   Answered 404
-Agents can reach /meshrelay.ashx Pass   Answered 404
+Dashboard connection needs a login Pass   Sent to the Cloudflare login
+Agents can reach /agent.ashx     Pass   Accepted a connection like an agent's
+Agents can reach /meshrelay.ashx Pass   Accepted a connection like an agent's
 Port 3389 is closed              Pass   No answer
 ```
 
 *Example output. If the site doesn't answer, it says "Unknown". It never calls a dead site safe.*
+
+It opens a real agent connection, because a tunnel that leads nowhere answers 404 and so does MeshCentral. It also tries `/control.ashx`, which the dashboard runs on: a tidy-looking rule for `/*.ashx` would open it to everyone.
 
 ## Tested on a real PC
 
@@ -55,9 +64,11 @@ Every push builds the whole setup on a throwaway Windows PC at GitHub: MeshCentr
 | What it checks | Result |
 | --- | --- |
 | The outside check passes, and fails when the login rule is too wide or too narrow | Yes, all three |
+| It fails when only the dashboard's own connection is open | Yes |
 | An account without 2FA has to set it up | Yes, and the old setting lets it in |
 | Once it has, the password alone isn't enough | Refused |
 | A new PC appears in the dashboard | 5 seconds after the script |
+| Ordinary users can't put files beside the installer | Yes |
 | The agent starts with Windows, and the PC no longer sleeps | Yes |
 | Installing again through the old agent works | Back in 10 seconds |
 | A quiet connection outlives the 100-second limit | Yes. Without `agentPing` it's cut |

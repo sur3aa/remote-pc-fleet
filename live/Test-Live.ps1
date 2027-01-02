@@ -65,9 +65,11 @@ $lan = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notm
 
 # ---- from outside
 $seen = Get-Outside; $seen | Format-Table -AutoSize | Out-String | Write-Host
-Add-Result 'The outside check passes on the published settings' (-not ($seen | Where-Object Result -NE 'Pass')) "$(@($seen).Count) checks"
+Add-Result 'The outside check passes on the published settings' (-not ($seen | Where-Object { $_.Result -eq 'Fail' -or ($_.Result -ne 'Pass' -and $_.Check -notlike 'Port*') })) "$(@($seen).Count) checks"
 Set-Door '*'; $seen = Get-Outside
-Add-Result 'It fails when the bypass covers everything' (@($seen | Where-Object Result -EQ 'Fail').Count -eq 2) (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
+Add-Result 'It fails when the bypass covers everything' (@($seen | Where-Object Result -EQ 'Fail').Count -eq 3) (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
+Set-Door '/agent.ashx', '/meshrelay.ashx', '/control.ashx'; $seen = Get-Outside
+Add-Result 'It fails when only the dashboard connection is open' (($seen | Where-Object Result -EQ 'Fail').Check -eq 'Dashboard connection needs a login') (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
 Set-Door '/meshrelay.ashx'; $seen = Get-Outside
 Add-Result 'It fails when agents are sent to the login' (($seen | Where-Object Result -EQ 'Fail').Check -eq 'Agents can reach /agent.ashx') (($seen | Where-Object Result -EQ 'Fail').Check -join ', ')
 Set-Door '/agent.ashx', '/meshrelay.ashx'
@@ -105,6 +107,9 @@ $t = Wait-Until { Test-Online } 150
 Add-Result 'The PC appears in the dashboard' ($t -ge 0) "$t s after the script"
 $svc = Get-Service 'Mesh Agent' -ErrorAction SilentlyContinue
 Add-Result 'The agent is a service that starts with Windows' ($svc.Status -eq 'Running' -and $svc.StartType -eq 'Automatic') "$($svc.Status), $($svc.StartType)"
+$rules = (Get-Acl "$env:ProgramFiles\MeshSetup").Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $_.IdentityReference -match '\\(Users|Authenticated Users|Everyone)$|^Everyone$' }
+$canWrite = @($rules | Where-Object { [int64]$_.FileSystemRights -band 0x50000116 })   # write, append, or the generic rights
+Add-Result 'Ordinary users cannot put files beside the installer' ($rules -and -not $canWrite) "$(@($rules).Count) rules for users, $($canWrite.Count) allow writing"
 $ac = (powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE | Select-String 'Current AC Power Setting Index: (\S+)').Matches[0].Groups[1].Value
 Add-Result 'It no longer sleeps on mains power' ([Convert]::ToInt64($ac, 16) -eq 0) "was 30 minutes, now $ac"
 

@@ -24,7 +24,8 @@ param(
     [string]$Sha256
 )
 $ErrorActionPreference = 'Stop'
-$target   = Join-Path $env:ProgramData 'MeshSetup\meshagent-setup.exe'
+# Not ProgramData: any user can add files to a folder there, and SYSTEM would load them with the installer.
+$target   = Join-Path $env:ProgramFiles 'MeshSetup\meshagent-setup.exe'
 $taskName = 'InstallMeshAgent'
 
 if (-not $Installer) {
