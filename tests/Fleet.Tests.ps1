@@ -25,14 +25,16 @@ Describe 'Test-RemoteAccess' {
         $script:text = Get-Content "$root/checks/Test-RemoteAccess.ps1" -Raw
         function Invoke-Check([hashtable]$Answers, [int[]]$OpenPorts = @()) {
             $body = $script:text -replace '(?s)function Get-FirstResponse.*?\r?\n}\r?\n', '' `
-                                 -replace '(?s)function Test-PortOpen.*?\r?\n}\r?\n', ''
+                                 -replace '(?s)function Get-PortState.*?\r?\n}\r?\n', '' `
+                                 -replace '(?s)function Test-Socket.*?\r?\n}\r?\n', ''
             function Get-FirstResponse([string]$Url) { $Answers[([uri]$Url).AbsolutePath] }
-            function Test-PortOpen([string]$Address, [int]$Port) { $Port -in $OpenPorts }
+            function Get-PortState([string]$Address, [int]$Port) { if ($Port -in $OpenPorts) { 'Open' } else { 'Silent' } }
+            function Test-Socket([string]$Url) { $true }
             & ([scriptblock]::Create($body)) -HostName mesh.example.com -HomeAddress 203.0.113.10
         }
         function New-Answer($Status, $Location = '') { [pscustomobject]@{ Status = $Status; Location = $Location } }
         $login = New-Answer 302 'https://team.cloudflareaccess.com/cdn-cgi/access/login'
-        $good  = @{ '/' = $login; '/not-a-real-page' = $login; '/agent.ashx' = (New-Answer 400); '/meshrelay.ashx' = (New-Answer 400) }
+        $good  = @{ '/' = $login; '/not-a-real-page' = $login; '/control.ashx' = $login; '/agent.ashx' = (New-Answer 400); '/meshrelay.ashx' = (New-Answer 400) }
     }
     It 'passes when only the agent paths are open' {
         (Invoke-Check $good).Result | Sort-Object -Unique | Should -Be 'Pass'
@@ -71,7 +73,7 @@ Describe 'Test-RemoteAccess' {
         $other.Start(); $closed = $other.LocalEndpoint.Port; $other.Stop()
         try { $r = & "$root/checks/Test-RemoteAccess.ps1" -HostName no-such-site.invalid -HomeAddress 127.0.0.1 -Ports $open, $closed }
         finally { $listener.Stop() }
-        $r.Result | Should -Be @('Unknown', 'Unknown', 'Unknown', 'Unknown', 'Fail', 'Pass')
+        $r.Result | Should -Be @('Unknown', 'Unknown', 'Unknown', 'Unknown', 'Unknown', 'Fail', 'Pass')
     }
     It 'does not call a dead site safe' {
         $a = @{}; foreach ($k in $good.Keys) { $a[$k] = New-Answer 0 }
@@ -111,7 +113,7 @@ Describe 'Add-RemotePC' {
     }
     It 'copies the installer off the USB stick and runs the copy, on battery too' {
         & $script -Installer $fake | Out-Null
-        $copy = Join-Path $env:ProgramData 'MeshSetup\meshagent-setup.exe'
+        $copy = Join-Path $env:ProgramFiles 'MeshSetup\meshagent-setup.exe'
         Should -Invoke Copy-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq $fake -and $Destination -eq $copy }
         Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
             $Action.Execute -eq $copy -and $Action.Arguments -eq '-fullinstall' -and -not $Settings.DisallowStartIfOnBatteries -and -not $Settings.StopIfGoingOnBatteries
